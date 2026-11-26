@@ -602,6 +602,31 @@ class Bot:
             await self.tg.send(chat_id, "⚠️ Что-то пошло не так, попробуй ещё раз.")
 
     # ------------------------------------------------------------- цикл
+    async def startup(self) -> None:
+        """Общая часть запуска: проверка бота, продление сессий, кнопка меню."""
+        me = await self.tg.me()
+        log.info("бот @%s запущен, пользователей: %s/%s", me.get("username"),
+                 len(self.reg), MAX_USERS)
+        print(f"Бот @{me.get('username')} запущен. "
+              f"Пользователей: {len(self.reg)}/{MAX_USERS}", flush=True)
+        for chat_id in list(self.reg):
+            try:
+                await self.renew(chat_id)
+            except Exception:  # noqa: BLE001
+                log.error("старт, renew %s:\n%s", chat_id, traceback.format_exc())
+        await self.set_menu_button()
+        self._bg = asyncio.create_task(self.refresh_loop())
+
+    async def dispatch(self, update: dict) -> None:
+        """Обработка одного апдейта Telegram (общая для polling и webhook)."""
+        try:
+            if "message" in update:
+                await self.on_message(update["message"])
+            elif "callback_query" in update:
+                await self.on_callback(update["callback_query"])
+        except Exception:
+            log.error("update error:\n%s", traceback.format_exc())
+
     async def run(self) -> None:
         import socket
         guard = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -612,18 +637,7 @@ class Bot:
             print("Бот уже запущен (порт 47621 занят). Второй экземпляр не нужен.", flush=True)
             return
         async with self.tg:
-            me = await self.tg.me()
-            log.info("бот @%s запущен, пользователей: %s/%s", me.get("username"),
-                     len(self.reg), MAX_USERS)
-            print(f"Бот @{me.get('username')} запущен. "
-                  f"Пользователей: {len(self.reg)}/{MAX_USERS}", flush=True)
-            for chat_id in list(self.reg):
-                try:
-                    await self.renew(chat_id)
-                except Exception:  # noqa: BLE001
-                    log.error("старт, renew %s:\n%s", chat_id, traceback.format_exc())
-            await self.set_menu_button()
-            bg = asyncio.create_task(self.refresh_loop())
+            await self.startup()
             offset = None
             while True:
                 try:
@@ -634,13 +648,30 @@ class Bot:
                     continue
                 for u in updates:
                     offset = u["update_id"] + 1
-                    try:
-                        if "message" in u:
-                            await self.on_message(u["message"])
-                        elif "callback_query" in u:
-                            await self.on_callback(u["callback_query"])
-                    except Exception:
-                        log.error("update error:\n%s", traceback.format_exc())
+                    await self.dispatch(u)
+
+    async def run_webhook(self, public_url: str, secret: str) -> None:
+        """Режим webhook: Telegram сам шлёт апдейты на наш https-адрес.
+
+        Нужен облачным хостингам, которые «засыпают» без входящего трафика.
+        """
+        import socket
+        guard = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            guard.bind(("127.0.0.1", 47621))
+            guard.listen(1)
+        except OSError:
+            log.warning("порт 47621 занят — похоже, уже работает другой экземпляр")
+        async with self.tg:
+            await self.startup()
+            url = public_url.rstrip("/") + "/tg/" + secret
+            try:
+                await self.tg.call("setWebhook", url=url, secret_token=secret,
+                                   allowed_updates=["message", "callback_query"])
+                log.info("webhook установлен: %s", url)
+            except TgError as exc:
+                log.error("setWebhook: %s", exc)
+            await asyncio.Event().wait()
 
 
 def main() -> None:

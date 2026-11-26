@@ -4,7 +4,7 @@
 Проверенные вживую эндпоинты (ноябрь 2026), заголовки сняты с реальной страницы
 https://school.mos.ru/spo/diary/schedules/day/ :
     authorization: Bearer <aupd_token>
-    profile-id: <student_profile_id СПО-подсистемы>
+    profile-id: <student_profile_id СПО-подсистемы>            (student_profile_id СПО-подсистемы)
     profile-type: student
     x-mes-subsystem: familyspow
 """
