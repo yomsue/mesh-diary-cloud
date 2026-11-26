@@ -554,22 +554,34 @@ class Bot:
             {"inline_keyboard": [[{"text": "🌐 Открыть веб-версию", "url": WEB_URL}]]})
 
     async def set_menu_button(self) -> None:
-        """Кнопка меню (слева от поля ввода) -> мини-приложение с дневником."""
+        """Кнопка меню (слева от поля ввода) -> мини-приложение с дневником.
+
+        ВАЖНО: Telegram хранит кнопку отдельно «по умолчанию» и «для чата».
+        Раньше мы ставили per-chat вручную, поэтому default не перекрывал
+        старое значение — теперь ставим и default, и каждому известному чату.
+        """
+        targets: list[int | None] = [None] + list(self.reg)
         if not MINI_URL:
-            # туннеля нет — возвращаем обычное меню команд, чтобы не вести на мёртвый адрес
-            try:
-                await self.tg.call("setChatMenuButton", menu_button={"type": "commands"})
-                log.info("кнопка меню: команды (Mini App недоступен)")
-            except TgError as exc:
-                log.warning("setChatMenuButton: %s", exc)
+            for chat_id in targets:
+                params: dict = {"menu_button": {"type": "commands"}}
+                if chat_id is not None:
+                    params["chat_id"] = chat_id
+                try:
+                    await self.tg.call("setChatMenuButton", **params)
+                except TgError as exc:
+                    log.warning("setChatMenuButton(%s): %s", chat_id, exc)
+            log.info("кнопка меню: команды (Mini App недоступен)")
             return
-        try:
-            await self.tg.call("setChatMenuButton", menu_button={
-                "type": "web_app", "text": "Дневник",
-                "web_app": {"url": MINI_URL}})
-            log.info("кнопка меню: мини-приложение %s", MINI_URL)
-        except TgError as exc:
-            log.warning("setChatMenuButton: %s", exc)
+        for chat_id in targets:
+            params = {"menu_button": {"type": "web_app", "text": "Дневник",
+                                      "web_app": {"url": MINI_URL}}}
+            if chat_id is not None:
+                params["chat_id"] = chat_id
+            try:
+                await self.tg.call("setChatMenuButton", **params)
+            except TgError as exc:
+                log.warning("setChatMenuButton(%s): %s", chat_id, exc)
+        log.info("кнопка меню: мини-приложение %s (чатов: %s)", MINI_URL, len(self.reg))
 
     async def _greet_once(self, chat_id: int, text: str, every: float) -> None:
         now = time.time()

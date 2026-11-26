@@ -269,7 +269,21 @@ async def api_marks(request: web.Request) -> web.Response:
 async def api_health(request: web.Request) -> web.Response:
     chat = resolve(request)
     users = load_users()
-    return web.json_response({"ok": True, "user": (users.get(chat) or {}).get("name", "")})
+    payload = {"ok": True, "user": (users.get(chat) or {}).get("name", "")}
+    # ?live=1 — реальный запрос в МЭШ (проверка, что из этого дата-центра
+    # school.mos.ru вообще доступен; из Германии/США он иногда не отвечает)
+    if request.query.get("live"):
+        async def work(s, mesh):
+            return await mesh.profile(s)
+
+        try:
+            prof = await mesh_call(work, chat)
+            payload["mesh"] = "ok"
+            payload["profile_id"] = (prof.get("profile") or {}).get("id")
+            payload["name"] = (prof.get("child") or {}).get("last_name") or payload["user"]
+        except Exception as exc:  # noqa: BLE001
+            payload["mesh"] = f"error: {type(exc).__name__}: {exc}"[:300]
+    return web.json_response(payload)
 
 
 # ------------------------------------------------------------------ HTML
