@@ -286,6 +286,59 @@ async def api_health(request: web.Request) -> web.Response:
     return web.json_response(payload)
 
 
+# ------------------------------------------------------------------ диагностика
+async def api_diag(request: web.Request) -> web.Response:
+    """Проверка сети из облака: DNS, TCP, TLS до school.mos.ru.
+
+    Нужна, потому что часть дата-центров не может достучаться до МЭШ.
+    """
+    import socket
+    import ssl
+    import time
+
+    out: dict = {"hosts": {}}
+
+    async def check(host: str, port: int = 443) -> dict:
+        res: dict = {}
+        t0 = time.time()
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            res["dns_ms"] = round((time.time() - t0) * 1000)
+            res["ips"] = sorted({i[4][0] for i in infos})
+        except Exception as exc:  # noqa: BLE001
+            res["dns"] = f"error: {type(exc).__name__}: {exc}"[:200]
+            return res
+        ip = res["ips"][0] if res.get("ips") else host
+        t1 = time.time()
+        try:
+            reader, writer = await asyncio.wait_for(asyncio.open_connection(ip, port), 10)
+            res["tcp_ms"] = round((time.time() - t1) * 1000)
+            writer.close()
+        except Exception as exc:  # noqa: BLE001
+            res["tcp"] = f"error: {type(exc).__name__}: {exc}"[:200] or "timeout"
+            return res
+        t2 = time.time()
+        ctx = ssl.create_default_context()
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(ip, port, ssl=ctx, server_hostname=host), 15)
+            res["tls_ms"] = round((time.time() - t2) * 1000)
+            writer.close()
+        except Exception as exc:  # noqa: BLE001
+            res["tls"] = f"error: {type(exc).__name__}: {exc}"[:200]
+        return res
+
+    for host in ("school.mos.ru", "api.telegram.org", "login.mos.ru", "api.ipify.org"):
+        out["hosts"][host] = await check(host)
+    try:
+        async with session() as s:
+            async with s.get("https://api.ipify.org", timeout=15) as r:
+                out["egress_ip"] = (await r.text())[:40]
+    except Exception as exc:  # noqa: BLE001
+        out["egress_ip"] = f"error: {type(exc).__name__}"
+    return web.json_response(out)
+
+
 # ------------------------------------------------------------------ HTML
 PAGE = """<!doctype html>
 <html lang="ru"><head>
@@ -497,6 +550,7 @@ def app() -> web.Application:
     a.router.add_get("/api/hw", api_homeworks)
     a.router.add_get("/api/mk", api_marks)
     a.router.add_get("/api/health", api_health)
+    a.router.add_get("/api/diag", api_diag)
     return a
 
 
