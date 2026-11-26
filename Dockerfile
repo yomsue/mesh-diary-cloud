@@ -23,7 +23,7 @@ ENV PYTHONUNBUFFERED=1 \
     PORT=7860 \
     MESH_WEB_PORT=7860 \
     MESH_PROXY=http://127.0.0.1:1080 \
-    XRAY_VERSION=25.10.31
+    XRAY_VERSION=26.11.9
 
 WORKDIR /app
 
@@ -48,3 +48,4 @@ RUN chmod +x ./meshbot/start.sh
 EXPOSE 7860
 
 CMD ["./meshbot/start.sh"]
+
