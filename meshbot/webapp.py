@@ -328,8 +328,9 @@ async def api_diag(request: web.Request) -> web.Response:
             res["tls"] = f"error: {type(exc).__name__}: {exc}"[:200]
         return res
 
-    for host in ("school.mos.ru", "api.telegram.org", "login.mos.ru", "api.ipify.org"):
-        out["hosts"][host] = await check(host)
+    for host in (request.query.get("hosts") or "school.mos.ru,api.telegram.org,login.mos.ru,api.ipify.org").split(","):
+        if host.strip():
+            out["hosts"][host.strip()] = await check(host.strip())
     try:
         async with session() as s:
             async with s.get("https://api.ipify.org", timeout=15) as r:
