@@ -4,7 +4,7 @@
 Проверенные вживую эндпоинты (ноябрь 2026), заголовки сняты с реальной страницы
 https://school.mos.ru/spo/diary/schedules/day/ :
     authorization: Bearer <aupd_token>
-    profile-id: 3897377            (student_profile_id СПО-подсистемы)
+    profile-id: <student_profile_id СПО-подсистемы>
     profile-type: student
     x-mes-subsystem: familyspow
 """
@@ -70,7 +70,7 @@ class Tokens:
     access: str = ""
     refresh: str = ""
     login_at: float = 0.0
-    profile_id: int = 3897377
+    profile_id: int = 0
     person_uuid: str = ""
     user_id: int = 0
     name: str = ""
@@ -82,7 +82,7 @@ class Tokens:
             return cls(access=d.get("a") or d.get("access", ""),
                        refresh=d.get("r") or d.get("refresh", ""),
                        login_at=d.get("login_at", 0.0),
-                       profile_id=d.get("profile_id", 3897377),
+                       profile_id=d.get("profile_id", 0),
                        person_uuid=d.get("person_uuid", ""),
                        user_id=d.get("user_id", 0),
                        name=d.get("name", ""))
@@ -423,4 +423,5 @@ def _url(u: str):
 async def _sleep(sec: float):
     import asyncio
     await asyncio.sleep(sec)
+
 
