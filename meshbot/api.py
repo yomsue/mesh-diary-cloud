@@ -4,7 +4,7 @@
 Проверенные вживую эндпоинты (ноябрь 2026), заголовки сняты с реальной страницы
 https://school.mos.ru/spo/diary/schedules/day/ :
     authorization: Bearer <aupd_token>
-    profile-id: 0            (student_profile_id СПО-подсистемы)
+    profile-id: 3897377            (student_profile_id СПО-подсистемы)
     profile-type: student
     x-mes-subsystem: familyspow
 """
@@ -27,6 +27,11 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0")
 ROOT = Path(__file__).resolve().parent.parent
 TOKENS = ROOT / "tokens.json"
+
+# МЭШ пускает только российские IP. В облаке за границей запросы к school.mos.ru
+# не проходят (TCP-таймаут), поэтому там поднимается xray с RU-узлом, а сюда
+# передаётся MESH_PROXY=http://127.0.0.1:1080 — все запросы к МЭШ идут через него.
+PROXY = (os.environ.get("MESH_PROXY") or "").strip() or None
 
 
 class AuthError(Exception):
@@ -65,7 +70,7 @@ class Tokens:
     access: str = ""
     refresh: str = ""
     login_at: float = 0.0
-    profile_id: int = 0
+    profile_id: int = 3897377
     person_uuid: str = ""
     user_id: int = 0
     name: str = ""
@@ -77,7 +82,7 @@ class Tokens:
             return cls(access=d.get("a") or d.get("access", ""),
                        refresh=d.get("r") or d.get("refresh", ""),
                        login_at=d.get("login_at", 0.0),
-                       profile_id=d.get("profile_id", 0),
+                       profile_id=d.get("profile_id", 3897377),
                        person_uuid=d.get("person_uuid", ""),
                        user_id=d.get("user_id", 0),
                        name=d.get("name", ""))
@@ -177,7 +182,7 @@ class MeshSpo:
         Работает БЕЗ заголовка Profile-Id — проверено: МЭШ сам берёт профиль
         из токена. Именно так новый пользователь получает свой student_id.
         """
-        async with s.get(API + "/family/web/v1/profile", headers=self._base_headers(),
+        async with s.get(API + "/family/web/v1/profile", headers=self._base_headers(), proxy=PROXY,
                          cookies={"aupd_token": self.t.access}, timeout=40) as r:
             if r.status == 401:
                 raise AuthError("МЭШ отклонил токен (401)")
@@ -210,7 +215,7 @@ class MeshSpo:
 
     async def _get(self, session: aiohttp.ClientSession, path: str,
                    params: dict[str, Any] | None = None) -> Any:
-        async with session.get(API + path, params=params, headers=self._headers(),
+        async with session.get(API + path, params=params, headers=self._headers(), proxy=PROXY,
                                cookies={"aupd_token": self.t.access}, timeout=40) as r:
             if r.status == 401:
                 raise AuthError("МЭШ отклонил токен (401)")
@@ -312,6 +317,7 @@ async def refresh_tokens(session: aiohttp.ClientSession,
     async with session.post(
         REFRESH_URL,
         data={},
+        proxy=PROXY,
         cookies={"aupd_refresh_token": refresh_token},
         headers={"User-Agent": UA, "Origin": BASE,
                  "Referer": BASE + "/diary/schedules/day",
@@ -338,13 +344,13 @@ async def qr_start(session: aiohttp.ClientSession) -> tuple[bytes, str, int]:
     Ссылка = https://login.mos.ru/qr/mm/?code=… — её можно открыть на том же
     телефоне (МЭШ откроет подтверждение входа), не сканируя QR.
     """
-    async with session.get(BASE + "/v3/auth/sudir/login", headers={"User-Agent": UA},
+    async with session.get(BASE + "/v3/auth/sudir/login", headers={"User-Agent": UA}, proxy=PROXY,
                            allow_redirects=True) as r:
         html = await r.text()
     m = re.search(r"url=([^\"'>]+)", html, re.IGNORECASE)
     if not m:
         raise AuthError("МЭШ не вернул ссылку авторизации — попробуйте позже")
-    async with session.get(unescape(m.group(1)), headers={"User-Agent": UA, "Referer": BASE + "/"},
+    async with session.get(unescape(m.group(1)), headers={"User-Agent": UA, "Referer": BASE + "/"}, proxy=PROXY,
                            allow_redirects=True) as r:
         await r.read()
     data = await _qr_pull(session)
@@ -362,6 +368,7 @@ async def qr_start(session: aiohttp.ClientSession) -> tuple[bytes, str, int]:
 
 async def _qr_pull(session: aiohttp.ClientSession) -> dict:
     async with session.get("https://login.mos.ru/sps/login/methods/headless/qrCode/pull",
+                           proxy=PROXY,
                            headers={"User-Agent": UA, "Accept": "application/json, text/javascript, */*; q=0.01",
                                     "X-Requested-With": "XMLHttpRequest"}, timeout=30) as r:
         return await r.json(content_type=None)
@@ -388,7 +395,7 @@ async def qr_wait(session: aiohttp.ClientSession, expires: int,
     if origin is not None and "|" in origin.value:
         headers["Referer"] = "https://login.mos.ru/sps/login/methods/password?bo=" + origin.value.split("|", 1)[1]
 
-    async with session.post("https://login.mos.ru/sps/login/methods/qrCode/complete",
+    async with session.post("https://login.mos.ru/sps/login/methods/qrCode/complete", proxy=PROXY,
                             headers=headers, data={}, allow_redirects=True) as r:
         await r.read()
     if r.url.path.startswith("/sps/login/methods2/"):
