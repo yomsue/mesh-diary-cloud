@@ -1,0 +1,14 @@
+# в образ не кладём секреты, состояние и логи
+users.json
+users.json.bak
+tokens.json
+.secrets.json
+cloud-secrets.json
+*.log
+*.reg
+tools/
+autostart-backup/
+build/
+__pycache__/
+*.pyc
+.git/

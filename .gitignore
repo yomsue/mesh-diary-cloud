@@ -1,0 +1,8 @@
+users.json
+users.json.bak
+tokens.json
+.secrets.json
+cloud-secrets.json
+*.log
+__pycache__/
+*.pyc
